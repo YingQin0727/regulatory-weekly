@@ -59,13 +59,24 @@ const arr=v=>Array.isArray(v)?v.filter(x=>x&&x!=="未体现"):[];
 const canonicalLink=v=>{try{const u=new URL(v);u.hash="";["utm_source","utm_medium","utm_campaign","utm_content"].forEach(k=>u.searchParams.delete(k));return u.toString().replace(/\/$/,"").toLowerCase()}catch{return String(v||"").trim().toLowerCase()}};
 function recordScore(r){let n=0;["titleCn","issuingAuthority","documentNumber","lifecycleStatusCn","effectiveDate","mandatoryExecutionDate","commentDeadline","background","content"].forEach(k=>{const v=r[k];if(v&&v!=="未体现"&&v!=="-"&&!String(v).includes("待补充"))n+=String(v).length>30?3:1});if(r.analysisMethod==="gemini+rules")n+=8;if(r.detailStatus==="ok")n+=5;n+=arr(r.productCategories).length+arr(r.complianceTopics).length;return n}
 function dedupeRecords(list){const map=new Map();list.forEach(r=>{const key=r.analysisMethod==="spreadsheet-import"?"sheet:"+String(r.uid||""):canonicalLink(r.link)||String(r.uid||"");const old=map.get(key);if(!old||recordScore(r)>recordScore(old))map.set(key,r)});return [...map.values()].sort((a,b)=>String(b.runTime||"").localeCompare(String(a.runTime||"")))}
+async function loadWeeklyUpdate(){
+  const response=await fetch("data/weekly-updates.json",{cache:"no-store"});
+  if(response.status===404)return null;
+  if(!response.ok)throw new Error("每周周报数据加载失败");
+  const data=await response.json();
+  if(!data||data.schemaVersion!==1||!/^\d{4}-\d{2}-\d{2}$/.test(data.week||"")||!Array.isArray(data.records))throw new Error("每周周报数据格式错误");
+  return data;
+}
 async function init(){
 const historicalFiles=["data/historical_records_1.json","data/historical_records_2.json","data/historical_records_3.json","data/historical_records_4.json"];
-const historicalChunks=await Promise.all(historicalFiles.map(async path=>{const response=await fetch(path,{cache:"no-store"});if(!response.ok)throw new Error(path+" 加载失败");return response.json()}));
-const records=dedupeRecords(sourceRecords.concat(...historicalChunks));
+const [historicalChunks,weeklyUpdate]=await Promise.all([
+  Promise.all(historicalFiles.map(async path=>{const response=await fetch(path,{cache:"no-store"});if(!response.ok)throw new Error(path+" 加载失败");return response.json()})),
+  loadWeeklyUpdate(),
+]);
+const records=dedupeRecords((weeklyUpdate?.records||[]).concat(sourceRecords,...historicalChunks));
 const dateOf=v=>/^\d{4}-\d{2}-\d{2}/.test(String(v||""))?String(v).slice(0,10):"";
 const weekKey=v=>{const s=dateOf(v);if(!s)return"";const d=new Date(s+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10)};
-const latestWeek=[...new Set(records.filter(r=>r.analysisMethod!=="spreadsheet-import").map(r=>weekKey(r.runTime)).filter(Boolean))].sort().pop()||"";
+const latestWeek=weeklyUpdate?.week||[...new Set(records.filter(r=>r.analysisMethod!=="spreadsheet-import").map(r=>weekKey(r.runTime)).filter(Boolean))].sort().pop()||"";
 const WORKFLOW_KEY="regulatory-weekly-workflow-v1";
 const recordKey=r=>r.analysisMethod==="spreadsheet-import"?String(r.uid||""):canonicalLink(r.link)||String(r.uid||"");
 function loadWorkflow(){try{return JSON.parse(localStorage.getItem(WORKFLOW_KEY)||"{}")}catch{return{}}}
@@ -130,7 +141,7 @@ fillMulti("group",records.map(groupOf));
 fillMulti("owner",records.map(ownerOf));
 function filterMatch(id,values){const chosen=selectedFilters[id];return chosen.size===0||values.some(v=>chosen.has(v))}
 function queryMatch(id,values){const q=filterQueries[id].trim().toLowerCase();return !q||values.some(v=>String(v??"").toLowerCase().includes(q))}
-$("updatedAt").textContent=records[0]?.runTime||"—";
+$("updatedAt").textContent=weeklyUpdate?.publishedAt||records[0]?.runTime||"—";
 let currentView="week";
 const viewMeta={
   week:["本周新增法规","显示本批新增及以前未处理的法规；未选择状态的条目会继续保留。"],
