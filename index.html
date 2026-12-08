@@ -32,7 +32,7 @@
   <a class="nav-link" href="https://mi.feishu.cn/wiki/OMxvwAylvidpRokb1fEcGKtFnXP?sheet=9dkwHT" target="_blank" rel="noreferrer">法规标准地址库 ↗</a>
 </aside>
 <main class="main">
-  <div class="page-head"><div><h1 id="pageTitle">本周新增法规</h1><p id="pageDesc">优先展示本周更新，点击任一法规可查看完整解读及原文。</p></div><div class="view-note">收起时快速浏览 · 展开后查看完整字段</div></div>
+  <div class="page-head"><div><h1 id="pageTitle">本周新增法规</h1><p id="pageDesc">显示本期发布且你尚未处理的法规。</p></div><div class="view-note">收起时快速浏览 · 展开后查看完整字段</div></div>
 
   <section class="filters">
     <div class="filter-grid">
@@ -76,16 +76,35 @@ const [historicalChunks,weeklyUpdate]=await Promise.all([
 const records=dedupeRecords((weeklyUpdate?.records||[]).concat(sourceRecords,...historicalChunks));
 const dateOf=v=>/^\d{4}-\d{2}-\d{2}/.test(String(v||""))?String(v).slice(0,10):"";
 const weekKey=v=>{const s=dateOf(v);if(!s)return"";const d=new Date(s+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10)};
-const latestWeek=weeklyUpdate?.week||[...new Set(records.filter(r=>r.analysisMethod!=="spreadsheet-import").map(r=>weekKey(r.runTime)).filter(Boolean))].sort().pop()||"";
+const latestWeek=weeklyUpdate?.week;
 const WORKFLOW_KEY="regulatory-weekly-workflow-v1";
 const recordKey=r=>r.analysisMethod==="spreadsheet-import"?String(r.uid||""):canonicalLink(r.link)||String(r.uid||"");
-function loadWorkflow(){try{return JSON.parse(localStorage.getItem(WORKFLOW_KEY)||"{}")}catch{return{}}}
+// A record's first public issue determines its section for every reader.
+const published=weeklyUpdate?.records||[];
+const earlierKeys=new Set([...sourceRecords,...published]
+  .filter(r=>weekKey(r.runTime)<latestWeek)
+  .map(recordKey));
+const currentKeys=new Set(published
+  .filter(r=>weekKey(r.runTime)===latestWeek&&!earlierKeys.has(recordKey(r)))
+  .map(recordKey));
+
+function loadWorkflow(){
+  try{return JSON.parse(localStorage.getItem(WORKFLOW_KEY)||"{}")||{}}catch{return {}}
+}
 let workflow=loadWorkflow();
-let workflowChanged=false;
-records.forEach(r=>{const k=recordKey(r);if(r.analysisMethod!=="spreadsheet-import"&&weekKey(r.runTime)===latestWeek&&!workflow[k]){workflow[k]={status:"pending",queued:true,updatedAt:new Date().toISOString()};workflowChanged=true}});
-if(workflowChanged)localStorage.setItem(WORKFLOW_KEY,JSON.stringify(workflow));
-const workflowOf=r=>workflow[recordKey(r)]||(r.workflowStatus?{status:r.workflowStatus,queued:false}:{status:"archive",queued:false});
-function setWorkflow(key,status){workflow[key]={status,queued:status==="pending",updatedAt:new Date().toISOString()};localStorage.setItem(WORKFLOW_KEY,JSON.stringify(workflow));render()}
+function workflowOf(r){
+  const key=recordKey(r);
+  return workflow[key]||{status:r.workflowStatus||(currentKeys.has(key)?"pending":"archive")};
+}
+function setWorkflow(key,status){
+  workflow=loadWorkflow();
+  workflow[key]={status,updatedAt:new Date().toISOString()};
+  localStorage.setItem(WORKFLOW_KEY,JSON.stringify(workflow));
+  render();
+}
+window.addEventListener("storage",event=>{
+  if(event.key===WORKFLOW_KEY||event.key===null){workflow=loadWorkflow();render()}
+});
 function workflowLabel(r){const s=workflowOf(r).status;return s==="following"?"跟进状态：在途":s==="done"?"跟进状态：已完成":s==="pending"?"跟进状态：待选择":"跟进状态：历史未分类"}
 const uniq=a=>[...new Set(a.filter(v=>v&&v!=="未体现"&&v!=="—"))].sort((a,b)=>String(a).localeCompare(String(b),"zh-CN"));
 const statusOf=r=>text(r.lifecycleStatusCn);
@@ -144,8 +163,8 @@ function queryMatch(id,values){const q=filterQueries[id].trim().toLowerCase();re
 $("updatedAt").textContent=weeklyUpdate?.publishedAt||records[0]?.runTime||"—";
 let currentView="week";
 const viewMeta={
-  week:["本周新增法规","显示本批新增及以前未处理的法规；未选择状态的条目会继续保留。"],
-  history:["历史新增法规","显示已离开待处理队列的历史唯一记录，不与本周待处理列表重复。"],
+  week:["本周新增法规","显示本期发布且你尚未处理的法规。"],
+  history:["历史新增法规","显示往期发布和历史导入的法规，包含仍待处理的记录。"],
   issues:["抓取异常","集中查看AI未完成、详情缺失或需要人工核验的记录。"],
   ongoing:["在途法规","展示历史表格中 Ongoing、Tracking、Open 状态的记录，以及人工选择“开始跟进”的法规。"],
   done:["已完成法规","展示历史表格中除 Ongoing、Tracking、Open 外的记录，以及人工选择“标记已完成”的法规。"],
@@ -153,8 +172,10 @@ const viewMeta={
 };
 function matchView(r){
   const w=workflowOf(r);
-  if(currentView==="week"||currentView==="report")return w.status==="pending"&&w.queued;
-  if(currentView==="history")return w.status==="archive";
+  const inCurrentIssue=currentKeys.has(recordKey(r));
+  if(currentView==="week")return inCurrentIssue&&w.status!=="following"&&w.status!=="done";
+  if(currentView==="history")return !inCurrentIssue;
+  if(currentView==="report")return inCurrentIssue;
   if(currentView==="issues"){const method=String(r.analysisMethod||"").toLowerCase(),detail=String(r.detailStatus||"").toLowerCase();if(method==="spreadsheet-import")return false;return detail!=="ok"||method==="rules"||method.includes("pending")}
   if(currentView==="ongoing")return w.status==="following";
   if(currentView==="done")return w.status==="done";
