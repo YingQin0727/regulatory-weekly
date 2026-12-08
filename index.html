@@ -25,7 +25,7 @@
 <div class="shell">
 <aside class="sidebar">
   <div class="nav-title">新增法规</div>
-  <div class="nav-sub"><button class="nav-btn active" data-view="week">本周新增</button><button class="nav-btn" data-view="history">历史新增</button><button class="nav-btn" data-view="issues">抓取异常</button></div>
+  <div class="nav-sub"><button class="nav-btn active" data-view="week">本周新增</button><button class="nav-btn" data-view="history">历史新增</button><button class="nav-btn" data-view="imports">表格补录</button><button class="nav-btn" data-view="issues">抓取异常</button></div>
   <div class="nav-title">法规数据库</div>
   <div class="nav-sub"><button class="nav-btn" data-view="ongoing">在途</button><button class="nav-btn" data-view="done">已完成</button></div>
   <button class="nav-link nav-btn" data-view="report">法规监测周报</button>
@@ -164,7 +164,8 @@ $("updatedAt").textContent=weeklyUpdate?.publishedAt||records[0]?.runTime||"—"
 let currentView="week";
 const viewMeta={
   week:["本周新增法规","显示本期发布且你尚未处理的法规。"],
-  history:["历史新增法规","显示往期发布和历史导入的法规，包含仍待处理的记录。"],
+  history:["历史新增法规","按原抓取时间从新到旧展示往期法规。"],
+  imports:["表格补录","显示从历史表格导入的法规及其跟进状态。"],
   issues:["抓取异常","集中查看AI未完成、详情缺失或需要人工核验的记录。"],
   ongoing:["在途法规","展示历史表格中 Ongoing、Tracking、Open 状态的记录，以及人工选择“开始跟进”的法规。"],
   done:["已完成法规","展示历史表格中除 Ongoing、Tracking、Open 外的记录，以及人工选择“标记已完成”的法规。"],
@@ -174,7 +175,8 @@ function matchView(r){
   const w=workflowOf(r);
   const inCurrentIssue=currentKeys.has(recordKey(r));
   if(currentView==="week")return inCurrentIssue&&w.status!=="following"&&w.status!=="done";
-  if(currentView==="history")return !inCurrentIssue;
+  if(currentView==="imports")return r.analysisMethod==="spreadsheet-import";
+  if(currentView==="history")return !inCurrentIssue&&r.analysisMethod!=="spreadsheet-import";
   if(currentView==="report")return inCurrentIssue;
   if(currentView==="issues"){const method=String(r.analysisMethod||"").toLowerCase(),detail=String(r.detailStatus||"").toLowerCase();if(method==="spreadsheet-import")return false;return detail!=="ok"||method==="rules"||method.includes("pending")}
   if(currentView==="ongoing")return w.status==="following";
@@ -186,8 +188,9 @@ function card(r,i){
   const issue=String(r.detailStatus||"").toLowerCase()!=="ok"||String(r.analysisMethod||"").toLowerCase()==="rules"||String(r.analysisMethod||"").toLowerCase().includes("pending");
   const statusClass=/征求/.test(statusOf(r))?"consult":"status";
   const wfClass=wf.status==="following"?"wf-following":wf.status==="done"?"wf-done":"wf-pending";
+  const capturedTag=currentView==="history"&&r.runTime?'<span class="tag">抓取时间 · '+esc(r.runTime)+'</span>':"";
   const controls='<div class="workflow-controls" data-key="'+esc(key)+'"><span class="workflow-state '+wfClass+'">'+esc(workflowLabel(r))+'</span><button type="button" data-workflow="following" data-key="'+esc(key)+'">开始跟进</button><button type="button" data-workflow="done" data-key="'+esc(key)+'">标记已完成</button>'+(wf.status!=="pending"?'<button type="button" class="secondary" data-workflow="pending" data-key="'+esc(key)+'">恢复待处理</button>':'')+'</div>';
-  return '<details class="card" '+(i===0?'open':'')+'><summary><span class="num">'+String(i+1).padStart(2,"0")+'</span><div class="summary-main"><div class="tags"><span class="tag region">'+esc(text(r.country))+'</span><span class="tag">'+esc(cert)+'</span><span class="tag authority">发布机关 · '+esc(text(r.issuingAuthority))+'</span>'+(issue?'<span class="tag issue">需人工核验</span>':'')+'</div><h3>'+esc(text(r.titleCn))+'</h3><div class="quick"><div><small>提出日期</small><b>'+esc(text(r.pubDate))+'</b></div><div><small>组别</small><b>'+esc(groupOf(r))+'</b></div><div><small>负责人</small><b>'+esc(ownerOf(r))+'</b></div><div><small>强制执行日期</small><b>'+esc(text(r.mandatoryExecutionDate))+'</b></div><div><small>意见反馈截至日期</small><b>'+esc(text(r.commentDeadline))+'</b></div><div><small>影响产品</small><b>'+esc(products)+'</b></div></div><p class="brief">'+esc(short(r.content,210))+'</p>'+controls+'</div><div class="summary-side"><span class="tag summary-status '+statusClass+'">'+esc(statusOf(r))+'</span><span class="chev">⌄</span></div></summary><div class="detail"><div class="content-grid"><section class="panel"><h4>法规 / 标准重点描述</h4><p>'+esc(numbered(r.content))+'</p></section><section class="panel progress-panel"><h4>当前进展</h4><p>'+esc(progressOf(r))+'</p></section><section class="panel"><h4>法规重点内容</h4><p>'+esc(summaryOf(r))+'</p></section><section class="panel"><h4>AI 翻译 / 解读</h4><p><b>法规背景</b>\n'+esc(numbered(r.background))+'\n\n<b>重点内容</b>\n'+esc(numbered(r.content))+'</p></section></div><div class="links">'+(docLinkOf(r)?'<a class="link" href="'+esc(docLinkOf(r))+'" target="_blank" rel="noreferrer">公开文档 ↗</a>':'')+'<a class="link" href="https://mi.feishu.cn/wiki/OMxvwAylvidpRokb1fEcGKtFnXP?sheet=9dkwHT" target="_blank" rel="noreferrer">飞书表格 ↗</a>'+(sourceLinkOf(r)?'<a class="link primary" href="'+esc(sourceLinkOf(r))+'" target="_blank" rel="noreferrer">原文 / 链接 ↗</a>':'')+'</div></div></details>'
+  return '<details class="card" '+(i===0?'open':'')+'><summary><span class="num">'+String(i+1).padStart(2,"0")+'</span><div class="summary-main"><div class="tags">'+capturedTag+'<span class="tag region">'+esc(text(r.country))+'</span><span class="tag">'+esc(cert)+'</span><span class="tag authority">发布机关 · '+esc(text(r.issuingAuthority))+'</span>'+(issue?'<span class="tag issue">需人工核验</span>':'')+'</div><h3>'+esc(text(r.titleCn))+'</h3><div class="quick"><div><small>提出日期</small><b>'+esc(text(r.pubDate))+'</b></div><div><small>组别</small><b>'+esc(groupOf(r))+'</b></div><div><small>负责人</small><b>'+esc(ownerOf(r))+'</b></div><div><small>强制执行日期</small><b>'+esc(text(r.mandatoryExecutionDate))+'</b></div><div><small>意见反馈截至日期</small><b>'+esc(text(r.commentDeadline))+'</b></div><div><small>影响产品</small><b>'+esc(products)+'</b></div></div><p class="brief">'+esc(short(r.content,210))+'</p>'+controls+'</div><div class="summary-side"><span class="tag summary-status '+statusClass+'">'+esc(statusOf(r))+'</span><span class="chev">⌄</span></div></summary><div class="detail"><div class="content-grid"><section class="panel"><h4>法规 / 标准重点描述</h4><p>'+esc(numbered(r.content))+'</p></section><section class="panel progress-panel"><h4>当前进展</h4><p>'+esc(progressOf(r))+'</p></section><section class="panel"><h4>法规重点内容</h4><p>'+esc(summaryOf(r))+'</p></section><section class="panel"><h4>AI 翻译 / 解读</h4><p><b>法规背景</b>\n'+esc(numbered(r.background))+'\n\n<b>重点内容</b>\n'+esc(numbered(r.content))+'</p></section></div><div class="links">'+(docLinkOf(r)?'<a class="link" href="'+esc(docLinkOf(r))+'" target="_blank" rel="noreferrer">公开文档 ↗</a>':'')+'<a class="link" href="https://mi.feishu.cn/wiki/OMxvwAylvidpRokb1fEcGKtFnXP?sheet=9dkwHT" target="_blank" rel="noreferrer">飞书表格 ↗</a>'+(sourceLinkOf(r)?'<a class="link primary" href="'+esc(sourceLinkOf(r))+'" target="_blank" rel="noreferrer">原文 / 链接 ↗</a>':'')+'</div></div></details>'
 }
 function render(){
   const q=$("search").value.trim().toLowerCase();
