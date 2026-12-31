@@ -198,6 +198,18 @@ function render(){
     const hay=[r.titleCn,r.titleOriginal,r.country,r.feed,r.issuingAuthority,r.documentNumber,r.background,r.content,...arr(r.productCategories),...arr(r.complianceTopics),...certOf(r),groupOf(r),ownerOf(r),progressOf(r),docTextOf(r),r.sourceText].join(" ").toLowerCase();
     return matchView(r)&&(!q||hay.includes(q))&&queryMatch("country",[r.country])&&filterMatch("country",[r.country])&&queryMatch("status",[statusOf(r),...arr(r.statusTags)])&&filterMatch("status",[statusOf(r),...arr(r.statusTags)])&&queryMatch("product",arr(r.productCategories))&&filterMatch("product",arr(r.productCategories))&&queryMatch("certType",certOf(r))&&filterMatch("certType",certOf(r))&&queryMatch("group",[groupOf(r)])&&filterMatch("group",[groupOf(r)])&&queryMatch("owner",[ownerOf(r)])&&filterMatch("owner",[ownerOf(r)]);
   });
+  const personalPending=records.filter(r=>currentKeys.has(recordKey(r))&& !["following","done"].includes(workflowOf(r).status)).length;
+  const issue=latestWeek?latestWeek+" 当周":"本期";
+  if(currentView==="week"){
+    $("pageDesc").textContent=issue+"公开 "+currentKeys.size+" 条，当前浏览器待处理 "+personalPending+" 条。";
+  }
+  let empty="当前筛选条件下没有符合的法规记录";
+  if((currentView==="week"||currentView==="report")&&!currentKeys.size){
+    empty=latestWeek?"本期暂无经核实可公开的新条目，不代表所有来源均无更新。":"本期周报暂未加载，请稍后重试。";
+  }else if(currentView==="week"&&!personalPending){
+    empty="本期条目均已处理，可在「在途」「已完成」或「法规监测周报」中查看。";
+  }
+  $("empty").textContent=empty;
   $("count").textContent=visible.length;
   $("list").innerHTML=visible.map(card).join("");$("empty").style.display=visible.length?"none":"grid";
 }
